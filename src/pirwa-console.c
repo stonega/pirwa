@@ -31,6 +31,7 @@ struct _PirwaConsole
   GSettings *preferences;
   GtkWidget *display;
   GtkWidget *release;
+  GtkWidget *fullscreen;
   AdwToolbarView *toolbar;
   GtkWidget *header;
   GtkStack *stack;
@@ -967,6 +968,12 @@ fullscreen_changed (GtkWindow *window, GParamSpec *spec, PirwaConsole *self)
 {
   (void)spec;
   gboolean fullscreen = self->popup && gtk_window_is_fullscreen (window);
+  gtk_button_set_icon_name (GTK_BUTTON (self->fullscreen),
+                            fullscreen ? "view-restore-symbolic" : "view-fullscreen-symbolic");
+  const char *fullscreen_label = fullscreen ? _ ("Exit Fullscreen") : _ ("Enter Fullscreen");
+  gtk_widget_set_tooltip_text (self->fullscreen, fullscreen_label);
+  gtk_accessible_update_property (GTK_ACCESSIBLE (self->fullscreen), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                  fullscreen_label, -1);
   pirwa_display_set_rounded (PIRWA_DISPLAY (self->display), !fullscreen);
   adw_toolbar_view_set_top_bar_style (self->toolbar,
                                       fullscreen ? ADW_TOOLBAR_RAISED : ADW_TOOLBAR_FLAT);
@@ -1109,14 +1116,24 @@ pirwa_console_init (PirwaConsole *self)
   g_signal_connect_object (self->toolbar, "notify::top-bar-height",
                            G_CALLBACK (popup_chrome_changed), self, 0);
   self->header = adw_header_bar_new ();
-  self->release = gtk_button_new_with_label (_ ("Release Input"));
+  self->release = gtk_button_new ();
+  GtkWidget *release_content = adw_button_content_new ();
+  adw_button_content_set_icon_name (ADW_BUTTON_CONTENT (release_content),
+                                    "input-keyboard-symbolic");
+  adw_button_content_set_label (ADW_BUTTON_CONTENT (release_content), _ ("Release Input"));
+  adw_button_content_set_can_shrink (ADW_BUTTON_CONTENT (release_content), TRUE);
+  gtk_button_set_child (GTK_BUTTON (self->release), release_content);
   gtk_widget_set_tooltip_text (self->release, _ ("Release keyboard and pointer (Ctrl+Alt)"));
+  gtk_accessible_update_property (GTK_ACCESSIBLE (self->release), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                  _ ("Release Input"), -1);
   g_signal_connect (self->release, "clicked", G_CALLBACK (release_clicked), self);
   adw_header_bar_pack_start (ADW_HEADER_BAR (self->header), self->release);
-  GtkWidget *fullscreen = gtk_button_new_from_icon_name ("view-fullscreen-symbolic");
-  gtk_widget_set_tooltip_text (fullscreen, _ ("Toggle Fullscreen"));
-  g_signal_connect (fullscreen, "clicked", G_CALLBACK (fullscreen_clicked), self);
-  adw_header_bar_pack_end (ADW_HEADER_BAR (self->header), fullscreen);
+  self->fullscreen = gtk_button_new_from_icon_name ("view-fullscreen-symbolic");
+  gtk_widget_set_tooltip_text (self->fullscreen, _ ("Enter Fullscreen"));
+  gtk_accessible_update_property (GTK_ACCESSIBLE (self->fullscreen), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                  _ ("Enter Fullscreen"), -1);
+  g_signal_connect (self->fullscreen, "clicked", G_CALLBACK (fullscreen_clicked), self);
+  adw_header_bar_pack_end (ADW_HEADER_BAR (self->header), self->fullscreen);
   adw_toolbar_view_add_top_bar (self->toolbar, self->header);
   self->stack = GTK_STACK (gtk_stack_new ());
   self->display = pirwa_display_new ();

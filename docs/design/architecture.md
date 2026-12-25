@@ -115,13 +115,17 @@ The selected VM's live CPU, RAM, and network usage share a compact group on the
 right, using the desktop monospace font. Each reading sizes to its text with a
 small gap between readings and ellipsizes when space is limited; the selected
 machine's state appears there only for non-stopped states other than Running.
-Start in the status view includes a power icon beside its label. Starting and
+Start in the status view uses a pill `suggested-action` button with
+`AdwButtonContent` pairing a power icon with its label. Starting and
 removing a machine share a pulsing progress bar beneath its name, centered at a
 compact 150 logical pixels wide. Removal uses the theme's destructive background
-color and does not show the global progress row. Start and
-Shut Down use prominent text buttons;
-Shut Down uses the theme's warning background and foreground colors.
-When a CD/DVD has media, a button immediately after Shut Down shows its filename
+color and does not show the global progress row. Shut Down uses a native
+`AdwSplitButton` with `AdwButtonContent` (`can-shrink`) for graceful shutdown
+and a dropdown menu exposing destructive Force Stop, separated by a vertical
+separator from viewer controls. The sidebar header uses an `AdwWindowTitle`
+showing the app name and non-default connection subtitle alongside flat native
+icon buttons.
+When a CD/DVD has media, a raised button immediately after Shut Down shows its filename
 and an eject icon. Its label ellipsizes to an 18-character width; the tooltip and
 accessible label retain the full filename. It is also available while paused
 and hides when the tray is empty or the machine is stopped. With several mounted discs, it

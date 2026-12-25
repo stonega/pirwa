@@ -11,6 +11,7 @@ typedef struct
   GtkLabel *error;
   GtkSingleSelection *selection;
   GtkWidget *apply;
+  GtkWidget *actions;
   GtkWidget *open;
   GtkWidget *rescan;
   GWeakRef parent;
@@ -123,6 +124,7 @@ populate_guide (Guide *guide)
   gtk_widget_set_sensitive (guide->apply, library && library->available && library->machines->len);
   gtk_widget_set_visible (guide->open, guide->scan->installed && (!library || !library->available));
   gtk_widget_set_visible (guide->rescan, guide->scan->installed);
+  gtk_widget_set_visible (guide->actions, guide->scan->installed);
   gtk_label_set_text (
       guide->explanation,
       !guide->scan->installed
@@ -164,6 +166,19 @@ row_bind (GtkSignalListItemFactory *factory, GtkListItem *item, gpointer data)
   gtk_widget_set_tooltip_text (label, pirwa_machine_get_name (machine));
 }
 
+static GtkWidget *
+boxes_button (const char *icon_name, const char *label)
+{
+  GtkWidget *button = gtk_button_new ();
+  GtkWidget *content = adw_button_content_new ();
+  adw_button_content_set_icon_name (ADW_BUTTON_CONTENT (content), icon_name);
+  adw_button_content_set_label (ADW_BUTTON_CONTENT (content), label);
+  gtk_button_set_child (GTK_BUTTON (button), content);
+  gtk_accessible_update_property (GTK_ACCESSIBLE (button), GTK_ACCESSIBLE_PROPERTY_LABEL, label,
+                                  -1);
+  return button;
+}
+
 void
 pirwa_boxes_dialog_present (GtkWindow *parent, PirwaBoxesScan *scan,
                             PirwaBoxesResponseFunc response)
@@ -180,13 +195,16 @@ pirwa_boxes_dialog_present (GtkWindow *parent, PirwaBoxesScan *scan,
   g_object_set_data_full (G_OBJECT (guide->dialog), "boxes-guide", guide, guide_free);
   g_signal_connect (guide->dialog, "closed", G_CALLBACK (closed), guide);
   GtkWidget *toolbar = adw_toolbar_view_new ();
+  adw_toolbar_view_set_bottom_bar_style (ADW_TOOLBAR_VIEW (toolbar), ADW_TOOLBAR_RAISED_BORDER);
   GtkWidget *header = adw_header_bar_new ();
+  adw_header_bar_set_show_start_title_buttons (ADW_HEADER_BAR (header), FALSE);
+  adw_header_bar_set_show_end_title_buttons (ADW_HEADER_BAR (header), FALSE);
   adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (toolbar), header);
   GtkWidget *cancel = gtk_button_new_with_label (_ ("Not Now"));
   g_object_set_data (G_OBJECT (guide->dialog), "cancel", cancel);
   g_signal_connect (cancel, "clicked", G_CALLBACK (button_clicked), guide);
   adw_header_bar_pack_start (ADW_HEADER_BAR (header), cancel);
-  GtkWidget *content = gtk_box_new (GTK_ORIENTATION_VERTICAL, 16);
+  GtkWidget *content = gtk_box_new (GTK_ORIENTATION_VERTICAL, 18);
   gtk_widget_set_margin_top (content, 18);
   gtk_widget_set_margin_bottom (content, 18);
   gtk_widget_set_margin_start (content, 18);
@@ -200,14 +218,18 @@ pirwa_boxes_dialog_present (GtkWindow *parent, PirwaBoxesScan *scan,
   gtk_label_set_wrap (guide->error, TRUE);
   gtk_label_set_wrap_mode (guide->error, PANGO_WRAP_WORD_CHAR);
   gtk_label_set_xalign (guide->error, 0);
+  gtk_widget_add_css_class (GTK_WIDGET (guide->error), "error");
   gtk_box_append (GTK_BOX (content), GTK_WIDGET (guide->error));
-  guide->open = gtk_button_new_with_label (_ ("Open GNOME Boxes"));
+  guide->actions = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12);
+  gtk_widget_set_halign (guide->actions, GTK_ALIGN_START);
+  guide->open = boxes_button ("window-new-symbolic", _ ("Open GNOME Boxes"));
   g_signal_connect (guide->open, "clicked", G_CALLBACK (open_boxes), guide);
-  gtk_box_append (GTK_BOX (content), guide->open);
-  guide->rescan = gtk_button_new_with_label (_ ("Refresh Library"));
+  gtk_box_append (GTK_BOX (guide->actions), guide->open);
+  guide->rescan = boxes_button ("view-refresh-symbolic", _ ("Refresh Library"));
   g_object_set_data (G_OBJECT (guide->rescan), "response", GINT_TO_POINTER (PIRWA_BOXES_RESCAN));
   g_signal_connect (guide->rescan, "clicked", G_CALLBACK (button_clicked), guide);
-  gtk_box_append (GTK_BOX (content), guide->rescan);
+  gtk_box_append (GTK_BOX (guide->actions), guide->rescan);
+  gtk_box_append (GTK_BOX (content), guide->actions);
   g_object_set_data (G_OBJECT (guide->dialog), "rescan", guide->rescan);
   GtkWidget *progress = gtk_progress_bar_new ();
   gtk_progress_bar_set_show_text (GTK_PROGRESS_BAR (progress), TRUE);
@@ -231,8 +253,12 @@ pirwa_boxes_dialog_present (GtkWindow *parent, PirwaBoxesScan *scan,
   gtk_scrolled_window_set_max_content_height (GTK_SCROLLED_WINDOW (list_scroll), 200);
   gtk_scrolled_window_set_propagate_natural_height (GTK_SCROLLED_WINDOW (list_scroll), TRUE);
   gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (list_scroll), list);
-  gtk_widget_set_visible (list_scroll, scan->libraries->len > 0);
-  gtk_box_append (GTK_BOX (content), list_scroll);
+  GtkWidget *machines_group = adw_preferences_group_new ();
+  adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (machines_group),
+                                   _ ("Boxes Flatpak Machines"));
+  adw_preferences_group_add (ADW_PREFERENCES_GROUP (machines_group), list_scroll);
+  gtk_widget_set_visible (machines_group, scan->libraries->len > 0);
+  gtk_box_append (GTK_BOX (content), machines_group);
   GtkWidget *note = gtk_label_new (_ (
       "Pirwa copies the disk and UEFI firmware state into its own storage. Allow enough free "
       "space for a separate disk copy; large disks can take a while. You can cancel the copy.\n\n"
@@ -243,11 +269,16 @@ pirwa_boxes_dialog_present (GtkWindow *parent, PirwaBoxesScan *scan,
       "memory, backing chains, TPM, shared folders or passthrough devices are not supported."));
   gtk_label_set_wrap (GTK_LABEL (note), TRUE);
   gtk_label_set_xalign (GTK_LABEL (note), 0);
+  gtk_widget_add_css_class (note, "dim-label");
+  gtk_widget_add_css_class (note, "caption");
   gtk_box_append (GTK_BOX (content), note);
+  GtkWidget *clamp = adw_clamp_new ();
+  adw_clamp_set_maximum_size (ADW_CLAMP (clamp), 540);
+  adw_clamp_set_child (ADW_CLAMP (clamp), content);
   GtkWidget *scrolled = gtk_scrolled_window_new ();
   gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scrolled), GTK_POLICY_NEVER,
                                   GTK_POLICY_AUTOMATIC);
-  gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled), content);
+  gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled), clamp);
   adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (toolbar), scrolled);
   GtkWidget *footer = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
   gtk_widget_set_margin_start (footer, 18);
@@ -255,15 +286,18 @@ pirwa_boxes_dialog_present (GtkWindow *parent, PirwaBoxesScan *scan,
   gtk_widget_set_margin_top (footer, 12);
   gtk_widget_set_margin_bottom (footer, 12);
   gtk_box_append (GTK_BOX (footer), progress);
-  guide->apply = gtk_button_new_with_label (_ ("Import Machine"));
+  guide->apply = boxes_button ("folder-download-symbolic", _ ("Import Machine"));
   g_object_set_data (G_OBJECT (guide->dialog), "apply", guide->apply);
   g_object_set_data (G_OBJECT (guide->dialog), "error", guide->error);
   gtk_widget_add_css_class (guide->apply, "suggested-action");
+  gtk_widget_add_css_class (guide->apply, "pill");
+  gtk_widget_set_halign (guide->apply, GTK_ALIGN_CENTER);
   g_object_set_data (G_OBJECT (guide->apply), "response", GINT_TO_POINTER (PIRWA_BOXES_IMPORT));
   g_signal_connect (guide->apply, "clicked", G_CALLBACK (button_clicked), guide);
   gtk_box_append (GTK_BOX (footer), guide->apply);
   adw_toolbar_view_add_bottom_bar (ADW_TOOLBAR_VIEW (toolbar), footer);
   populate_guide (guide);
   adw_dialog_set_child (guide->dialog, toolbar);
+  adw_dialog_set_default_widget (guide->dialog, guide->apply);
   adw_dialog_present (guide->dialog, GTK_WIDGET (parent));
 }

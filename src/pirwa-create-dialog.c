@@ -87,6 +87,7 @@ struct _PirwaCreateDialog
   double step_position;
   GtkWidget *next;
   GtkWidget *browse;
+  AdwButtonContent *browse_content;
   GtkLabel *drop_title;
   GtkLabel *drop_description;
   AdwEntryRow *name;
@@ -209,7 +210,8 @@ select_source (PirwaCreateDialog *self, GFile *file)
   g_autofree char *display_path = g_filename_display_name (self->source);
   gtk_label_set_text (self->drop_title, basename);
   gtk_label_set_text (self->drop_description, display_path);
-  gtk_button_set_label (GTK_BUTTON (self->browse), _ ("Choose Another File…"));
+  adw_button_content_set_label (self->browse_content, _ ("Choose Another File…"));
+  gtk_widget_remove_css_class (self->browse, "suggested-action");
   show_error (self, NULL);
   update_next (self);
   return TRUE;
@@ -320,8 +322,9 @@ import_changed (GObject *object, GParamSpec *spec, PirwaCreateDialog *self)
   gtk_label_set_text (self->drop_description,
                       import ? _ ("Import a standalone qcow2 image.")
                              : _ ("Choose a bootable Linux or Windows installation image."));
-  gtk_button_set_label (GTK_BUTTON (self->browse),
-                        import ? _ ("Choose a Disk Image…") : _ ("Choose an ISO…"));
+  adw_button_content_set_label (self->browse_content,
+                                import ? _ ("Choose a Disk Image…") : _ ("Choose an ISO…"));
+  gtk_widget_add_css_class (self->browse, "suggested-action");
   gtk_widget_set_sensitive (GTK_WIDGET (self->disk), !import);
   if (import)
     adw_combo_row_set_selected (self->guest, PIRWA_GUEST_LINUX);
@@ -515,6 +518,7 @@ summary_row (GtkWidget *group, const char *title)
   AdwActionRow *row = ADW_ACTION_ROW (adw_action_row_new ());
   adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
   adw_preferences_row_set_use_markup (ADW_PREFERENCES_ROW (row), FALSE);
+  gtk_widget_add_css_class (GTK_WIDGET (row), "property");
   adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), GTK_WIDGET (row));
   return row;
 }
@@ -536,6 +540,7 @@ build_source_page (PirwaCreateDialog *self)
   GtkWidget *page = page_new (self, "source", _ ("Choose an Installation Image"),
                               _ ("Start with a local ISO to install your operating system."));
   GtkWidget *drop = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
+  gtk_widget_add_css_class (drop, "card");
   gtk_widget_add_css_class (drop, "pirwa-source-drop");
   GtkWidget *icon = gtk_image_new_from_icon_name ("media-optical-symbolic");
   gtk_image_set_pixel_size (GTK_IMAGE (icon), 48);
@@ -554,9 +559,15 @@ build_source_page (PirwaCreateDialog *self)
   gtk_label_set_justify (self->drop_description, GTK_JUSTIFY_CENTER);
   gtk_widget_add_css_class (GTK_WIDGET (self->drop_description), "dim-label");
   gtk_box_append (GTK_BOX (drop), GTK_WIDGET (self->drop_description));
-  self->browse = gtk_button_new_with_label (_ ("Choose an ISO…"));
+  self->browse = gtk_button_new ();
+  self->browse_content = ADW_BUTTON_CONTENT (adw_button_content_new ());
+  adw_button_content_set_icon_name (self->browse_content, "document-open-symbolic");
+  adw_button_content_set_label (self->browse_content, _ ("Choose an ISO…"));
+  gtk_button_set_child (GTK_BUTTON (self->browse), GTK_WIDGET (self->browse_content));
   gtk_widget_add_css_class (self->browse, "pill");
+  gtk_widget_add_css_class (self->browse, "suggested-action");
   gtk_widget_set_halign (self->browse, GTK_ALIGN_CENTER);
+  gtk_widget_set_margin_top (self->browse, 6);
   g_signal_connect (self->browse, "clicked", G_CALLBACK (choose_source), self);
   gtk_box_append (GTK_BOX (drop), self->browse);
   GtkDropTarget *target = gtk_drop_target_new (GDK_TYPE_FILE_LIST, GDK_ACTION_COPY);
@@ -616,7 +627,11 @@ build_configuration_page (PirwaCreateDialog *self)
   adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->driver_row), _ ("VirtIO Driver ISO"));
   adw_preferences_row_set_use_markup (ADW_PREFERENCES_ROW (self->driver_row), FALSE);
   adw_action_row_set_subtitle (self->driver_row, _ ("Choose or drop a local virtio-win ISO."));
-  self->driver_browse = gtk_button_new_with_label (_ ("Choose…"));
+  self->driver_browse = gtk_button_new ();
+  GtkWidget *driver_content = adw_button_content_new ();
+  adw_button_content_set_icon_name (ADW_BUTTON_CONTENT (driver_content), "document-open-symbolic");
+  adw_button_content_set_label (ADW_BUTTON_CONTENT (driver_content), _ ("Choose…"));
+  gtk_button_set_child (GTK_BUTTON (self->driver_browse), driver_content);
   gtk_widget_set_valign (self->driver_browse, GTK_ALIGN_CENTER);
   g_signal_connect (self->driver_browse, "clicked", G_CALLBACK (choose_source), self);
   adw_action_row_add_suffix (self->driver_row, self->driver_browse);
@@ -718,18 +733,20 @@ pirwa_create_dialog_init (PirwaCreateDialog *self)
     {
       g_autoptr (GtkCssProvider) css = gtk_css_provider_new ();
       gtk_css_provider_load_from_string (
-          css,
-          ".pirwa-create-title { font-weight: 700; }"
-          ".pirwa-source-drop { border: 2px dashed alpha(@accent_color, .4);"
-          "border-radius: 18px; background: alpha(@accent_bg_color, .06); padding: 28px 16px; }"
-          ".pirwa-source-drop:drop(active) { border-color: @accent_color;"
-          "background: alpha(@accent_bg_color, .15); }");
+          css, ".pirwa-create-title { font-weight: 700; }"
+               ".pirwa-source-drop { border: 2px dashed alpha(@accent_color, .4);"
+               " border-radius: 14px; padding: 28px 16px; }"
+               ".pirwa-source-drop:drop(active) { border-color: @accent_color;"
+               " background: alpha(@accent_bg_color, .12); }"
+               "pirwastepbar button { border-radius: 9999px; padding: 6px 8px; }");
       gtk_style_context_add_provider_for_display (display, GTK_STYLE_PROVIDER (css),
                                                   GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
       g_object_set_data (G_OBJECT (display), "pirwa-create-styles", GINT_TO_POINTER (1));
     }
   GtkWidget *toolbar = adw_toolbar_view_new ();
+  adw_toolbar_view_set_bottom_bar_style (ADW_TOOLBAR_VIEW (toolbar), ADW_TOOLBAR_RAISED_BORDER);
   GtkWidget *header = adw_header_bar_new ();
+  adw_header_bar_set_show_start_title_buttons (ADW_HEADER_BAR (header), FALSE);
   adw_header_bar_set_show_end_title_buttons (ADW_HEADER_BAR (header), FALSE);
   GtkWidget *cancel = gtk_button_new_with_label (_ ("Cancel"));
   g_signal_connect (cancel, "clicked", G_CALLBACK (cancel_clicked), self);
@@ -752,9 +769,12 @@ pirwa_create_dialog_init (PirwaCreateDialog *self)
   build_configuration_page (self);
   build_boot_page (self);
   gtk_box_append (GTK_BOX (content), GTK_WIDGET (self->pages));
+  GtkWidget *clamp = adw_clamp_new ();
+  adw_clamp_set_maximum_size (ADW_CLAMP (clamp), 540);
+  adw_clamp_set_child (ADW_CLAMP (clamp), content);
   self->scrolled = GTK_SCROLLED_WINDOW (gtk_scrolled_window_new ());
   gtk_scrolled_window_set_policy (self->scrolled, GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-  gtk_scrolled_window_set_child (self->scrolled, content);
+  gtk_scrolled_window_set_child (self->scrolled, clamp);
   adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (toolbar), GTK_WIDGET (self->scrolled));
   g_object_bind_property (self, "can-close", content, "sensitive", G_BINDING_SYNC_CREATE);
 
@@ -789,18 +809,13 @@ pirwa_create_dialog_init (PirwaCreateDialog *self)
     {
       self->steps[i] = gtk_button_new ();
       self->step_bar->steps[i] = self->steps[i];
-      GtkWidget *content = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
-      gtk_widget_set_halign (content, GTK_ALIGN_CENTER);
-      gtk_box_append (GTK_BOX (content), gtk_image_new_from_icon_name (icons[i]));
-      GtkLabel *label = GTK_LABEL (gtk_label_new (labels[i]));
-      gtk_label_set_wrap (label, TRUE);
-      gtk_label_set_justify (label, GTK_JUSTIFY_CENTER);
-      gtk_box_append (GTK_BOX (content), GTK_WIDGET (label));
-      gtk_button_set_child (GTK_BUTTON (self->steps[i]), content);
+      GtkWidget *step_content = adw_button_content_new ();
+      adw_button_content_set_icon_name (ADW_BUTTON_CONTENT (step_content), icons[i]);
+      adw_button_content_set_label (ADW_BUTTON_CONTENT (step_content), labels[i]);
+      adw_button_content_set_can_shrink (ADW_BUTTON_CONTENT (step_content), TRUE);
+      gtk_button_set_child (GTK_BUTTON (self->steps[i]), step_content);
       gtk_accessible_update_property (GTK_ACCESSIBLE (self->steps[i]),
                                       GTK_ACCESSIBLE_PROPERTY_LABEL, labels[i], -1);
-      gtk_widget_add_css_class (self->steps[i], "text-button");
-      gtk_widget_add_css_class (self->steps[i], "pill");
       gtk_widget_add_css_class (self->steps[i], "flat");
       gtk_widget_add_css_class (self->steps[i], "caption-heading");
       g_object_set_data (G_OBJECT (self->steps[i]), "step", GUINT_TO_POINTER (i));

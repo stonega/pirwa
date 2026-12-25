@@ -168,9 +168,17 @@ find_machine_list (GtkWidget *root)
 static GtkWidget *
 find_button (GtkWidget *root, const char *label)
 {
-  if ((GTK_IS_BUTTON (root) && g_strcmp0 (gtk_button_get_label (GTK_BUTTON (root)), label) == 0)
-      || ((GTK_IS_BUTTON (root) || GTK_IS_MENU_BUTTON (root))
-          && g_strcmp0 (gtk_widget_get_tooltip_text (root), label) == 0))
+  if (GTK_IS_BUTTON (root))
+    {
+      if (g_strcmp0 (gtk_button_get_label (GTK_BUTTON (root)), label) == 0)
+        return root;
+      GtkWidget *child = gtk_button_get_child (GTK_BUTTON (root));
+      if (ADW_IS_BUTTON_CONTENT (child)
+          && g_strcmp0 (adw_button_content_get_label (ADW_BUTTON_CONTENT (child)), label) == 0)
+        return root;
+    }
+  if ((GTK_IS_BUTTON (root) || GTK_IS_MENU_BUTTON (root))
+      && g_strcmp0 (gtk_widget_get_tooltip_text (root), label) == 0)
     return root;
   for (GtkWidget *child = gtk_widget_get_first_child (root); child;
        child = gtk_widget_get_next_sibling (child))

@@ -439,6 +439,7 @@ advance (gpointer data)
       assert_header_action ("win.pause");
       assert_header_action ("win.shutdown");
       GtkWidget *shutdown = find_action (GTK_WIDGET (window), "win.shutdown");
+      g_assert_true (ADW_IS_SPLIT_BUTTON (shutdown));
       GtkWidget *eject = find_action (GTK_WIDGET (window), "win.eject");
       g_assert_true (gtk_widget_is_visible (eject));
       g_assert_true (g_action_group_get_action_enabled (G_ACTION_GROUP (window), "eject"));
@@ -473,7 +474,9 @@ advance (gpointer data)
       g_assert_cmpfloat (controls_bounds.origin.x + controls_bounds.size.width, <=,
                          usage_bounds.origin.x);
       g_assert_null (find_action (GTK_WIDGET (window), "win.edit"));
-      g_assert_null (find_action (GTK_WIDGET (window), "win.force-stop"));
+      GtkWidget *force_stop = find_action (GTK_WIDGET (window), "win.force-stop");
+      if (force_stop)
+        g_assert_true (gtk_widget_is_ancestor (force_stop, shutdown));
       g_assert_null (find_action (GTK_WIDGET (window), "win.remove"));
       if (!save_snapshot (window, "embedded.png"))
         break;

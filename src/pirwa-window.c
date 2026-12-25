@@ -50,6 +50,7 @@ struct _PirwaWindow
   GtkWidget *resume_button;
   GtkWidget *external_button;
   GtkSpinner *loading_spinner;
+  AdwWindowTitle *sidebar_title;
   AdwToastOverlay *toasts;
   AdwStatusPage *error_page;
   GtkLabel *name;
@@ -585,19 +586,20 @@ factory_setup (GtkSignalListItemFactory *factory, GtkListItem *item, gpointer da
 {
   (void)factory;
   PirwaWindow *self = data;
-  GtkWidget *row = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12);
-  GtkWidget *labels = gtk_box_new (GTK_ORIENTATION_VERTICAL, 4);
+  GtkWidget *row = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 10);
+  GtkWidget *labels = gtk_box_new (GTK_ORIENTATION_VERTICAL, 2);
   GtkWidget *name = gtk_label_new (NULL);
   GtkWidget *state = gtk_label_new (NULL);
-  gtk_widget_set_margin_top (row, 12);
-  gtk_widget_set_margin_bottom (row, 12);
-  gtk_widget_set_margin_start (row, 12);
-  gtk_widget_set_margin_end (row, 12);
+  gtk_widget_set_margin_top (row, 6);
+  gtk_widget_set_margin_bottom (row, 6);
+  gtk_widget_set_margin_start (row, 6);
+  gtk_widget_set_margin_end (row, 6);
   gtk_label_set_xalign (GTK_LABEL (name), 0);
   gtk_label_set_xalign (GTK_LABEL (state), 0);
   gtk_label_set_ellipsize (GTK_LABEL (name), PANGO_ELLIPSIZE_END);
   gtk_label_set_ellipsize (GTK_LABEL (state), PANGO_ELLIPSIZE_END);
   gtk_widget_add_css_class (name, "heading");
+  gtk_widget_add_css_class (state, "caption");
   gtk_widget_add_css_class (state, "dim-label");
   gtk_widget_set_hexpand (labels, TRUE);
   GtkWidget *avatar = pirwa_avatar_new (NULL, 40);
@@ -607,6 +609,7 @@ factory_setup (GtkSignalListItemFactory *factory, GtkListItem *item, gpointer da
   gtk_box_append (GTK_BOX (row), labels);
   GtkWidget *menu = gtk_menu_button_new ();
   gtk_widget_add_css_class (menu, "pirwa-machine-menu");
+  gtk_widget_add_css_class (menu, "circular");
   gtk_menu_button_set_icon_name (GTK_MENU_BUTTON (menu), "view-more-symbolic");
   gtk_menu_button_set_has_frame (GTK_MENU_BUTTON (menu), FALSE);
   gtk_menu_button_set_create_popup_func (GTK_MENU_BUTTON (menu), create_row_menu, NULL, NULL);
@@ -1354,7 +1357,7 @@ typedef struct
   AdwEntryRow *name;
   AdwSpinRow *cpus;
   AdwSpinRow *memory;
-  GtkCheckButton *eject;
+  AdwSwitchRow *eject;
   GtkWidget *avatar_picker;
   GtkLabel *error;
   char *uuid;
@@ -1386,7 +1389,7 @@ form_apply (GtkButton *button, Form *form)
   request.options.cpus = adw_spin_row_get_value (form->cpus);
   request.options.memory_mb = adw_spin_row_get_value (form->memory);
   request.options.disk_gb = 4;
-  request.eject = form->eject && gtk_check_button_get_active (form->eject);
+  request.eject = form->eject && adw_switch_row_get_active (form->eject);
   g_autoptr (GError) error = NULL;
   if (!pirwa_config_validate (&request.options, &error))
     {
@@ -1495,17 +1498,11 @@ show_form (PirwaWindow *self, gboolean edit)
   adw_dialog_set_content_height (form->dialog, 600);
   GtkWidget *toolbar = adw_toolbar_view_new ();
   GtkWidget *header = adw_header_bar_new ();
-  GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 18);
-  GtkWidget *scrolled = gtk_scrolled_window_new ();
-  gtk_widget_set_margin_top (box, 18);
-  gtk_widget_set_margin_bottom (box, 18);
-  gtk_widget_set_margin_start (box, 18);
-  gtk_widget_set_margin_end (box, 18);
-  gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scrolled), GTK_POLICY_NEVER,
-                                  GTK_POLICY_AUTOMATIC);
-  gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled), box);
+  adw_header_bar_set_show_start_title_buttons (ADW_HEADER_BAR (header), FALSE);
+  adw_header_bar_set_show_end_title_buttons (ADW_HEADER_BAR (header), FALSE);
+  AdwPreferencesPage *page = ADW_PREFERENCES_PAGE (adw_preferences_page_new ());
   adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (toolbar), header);
-  adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (toolbar), scrolled);
+  adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (toolbar), GTK_WIDGET (page));
   GtkWidget *appearance = adw_preferences_group_new ();
   adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (appearance), _ ("Machine Icon"));
   g_autofree char *preset
@@ -1514,25 +1511,36 @@ show_form (PirwaWindow *self, gboolean edit)
   gtk_widget_set_sensitive (form->avatar_picker,
                             g_settings_is_writable (self->preferences, "machine-avatars"));
   adw_preferences_group_add (ADW_PREFERENCES_GROUP (appearance), form->avatar_picker);
-  gtk_box_append (GTK_BOX (box), appearance);
+  adw_preferences_page_add (page, ADW_PREFERENCES_GROUP (appearance));
   GtkWidget *group = adw_preferences_group_new ();
   adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (group), _ ("Resources"));
   if (!stopped)
     adw_preferences_group_set_description (ADW_PREFERENCES_GROUP (group),
                                            _ ("Power off the machine to change its resources."));
   gtk_widget_set_sensitive (group, stopped);
-  gtk_box_append (GTK_BOX (box), group);
+  adw_preferences_page_add (page, ADW_PREFERENCES_GROUP (group));
   form->name = ADW_ENTRY_ROW (adw_entry_row_new ());
   adw_preferences_row_set_title (ADW_PREFERENCES_ROW (form->name), _ ("Name"));
+  adw_entry_row_set_activates_default (form->name, TRUE);
   gtk_editable_set_text (GTK_EDITABLE (form->name), self->details->name);
   adw_preferences_group_add (ADW_PREFERENCES_GROUP (group), GTK_WIDGET (form->name));
   form->cpus = spin_row (group, _ ("Virtual CPUs"), self->details->cpus, 1, 64, 1);
   form->memory = spin_row (group, _ ("Memory (MiB)"), self->details->memory_mb, 256, 262144, 256);
   if (stopped && self->details->has_cdrom)
     {
-      form->eject
-          = GTK_CHECK_BUTTON (gtk_check_button_new_with_label (_ ("Eject installation media")));
-      gtk_box_append (GTK_BOX (box), GTK_WIDGET (form->eject));
+      GtkWidget *media_group = adw_preferences_group_new ();
+      adw_preferences_group_set_title (ADW_PREFERENCES_GROUP (media_group),
+                                       _ ("Installation Media"));
+      form->eject = ADW_SWITCH_ROW (adw_switch_row_new ());
+      adw_preferences_row_set_title (ADW_PREFERENCES_ROW (form->eject),
+                                     _ ("Eject installation media"));
+      if (self->details->media_source)
+        {
+          g_autofree char *basename = g_filename_display_basename (self->details->media_source);
+          adw_action_row_set_subtitle (ADW_ACTION_ROW (form->eject), basename);
+        }
+      adw_preferences_group_add (ADW_PREFERENCES_GROUP (media_group), GTK_WIDGET (form->eject));
+      adw_preferences_page_add (page, ADW_PREFERENCES_GROUP (media_group));
     }
   form->error = GTK_LABEL (gtk_label_new (NULL));
   gtk_label_set_wrap (form->error, TRUE);
@@ -1569,6 +1577,7 @@ show_form (PirwaWindow *self, gboolean edit)
   g_object_set_data (G_OBJECT (form->dialog), "apply", apply);
   g_object_set_data_full (G_OBJECT (form->dialog), "form", form, form_free);
   adw_dialog_set_child (form->dialog, toolbar);
+  adw_dialog_set_default_widget (form->dialog, apply);
   adw_dialog_present (form->dialog, GTK_WIDGET (self));
 }
 
@@ -1720,6 +1729,11 @@ open_connection_with_request (PirwaWindow *self, const char *uri, const PirwaReq
   g_clear_pointer (&self->details, pirwa_details_free);
   g_list_store_remove_all (self->machines);
   self->backend = pirwa_backend_new (uri);
+  if (self->sidebar_title)
+    adw_window_title_set_subtitle (self->sidebar_title,
+                                   g_str_equal (uri, "qemu:///system")  ? _ ("System")
+                                   : g_str_has_prefix (uri, "test:///") ? _ ("Test Driver")
+                                                                        : NULL);
   g_signal_connect_object (self->backend, "inventory", G_CALLBACK (backend_inventory), self, 0);
   g_signal_connect_object (self->backend, "error", G_CALLBACK (backend_error), self, 0);
   g_signal_connect_object (self->backend, "progress", G_CALLBACK (backend_progress), self, 0);
@@ -1817,10 +1831,19 @@ pirwa_window_class_init (PirwaWindowClass *klass)
 }
 
 static GtkWidget *
-action_button (const char *label, const char *action)
+pill_action_button (const char *icon_name, const char *label, const char *action)
 {
-  GtkWidget *button = gtk_button_new_with_label (label);
+  GtkWidget *button = gtk_button_new ();
+  GtkWidget *content = adw_button_content_new ();
+  adw_button_content_set_icon_name (ADW_BUTTON_CONTENT (content), icon_name);
+  adw_button_content_set_label (ADW_BUTTON_CONTENT (content), label);
+  gtk_button_set_child (GTK_BUTTON (button), content);
   gtk_actionable_set_action_name (GTK_ACTIONABLE (button), action);
+  gtk_accessible_update_property (GTK_ACCESSIBLE (button), GTK_ACCESSIBLE_PROPERTY_LABEL, label,
+                                  -1);
+  gtk_widget_add_css_class (button, "suggested-action");
+  gtk_widget_add_css_class (button, "pill");
+  gtk_widget_set_halign (button, GTK_ALIGN_CENTER);
   return button;
 }
 
@@ -1879,15 +1902,15 @@ pirwa_window_init (PirwaWindow *self)
                                          "row:selected .pirwa-machine-menu,"
                                          "row:focus-within .pirwa-machine-menu { opacity: 1; }"
                                          ".pirwa-machine-actions modelbutton:nth-child(n+2)"
-                                         ":not(:disabled) { color: @destructive_color; }"
+                                         ":not(:disabled),"
+                                         ".pirwa-power-menu modelbutton:not(:disabled) {"
+                                         " color: @destructive_color; }"
                                          "searchbar.pirwa-search > revealer > box { padding: 0; }"
-                                         "button.pirwa-shutdown {"
-                                         " background-color: @warning_bg_color;"
-                                         " color: @warning_fg_color; }"
                                          "progressbar.pirwa-remove-progress progress {"
                                          " background-color: @destructive_bg_color; }"
                                          "button.pirwa-eject spinner:disabled {"
-                                         " color: @window_fg_color; opacity: 1; }");
+                                         " color: @window_fg_color; opacity: 1; }"
+                                         ".pirwa-detached-card { padding: 24px 32px; }");
       gtk_style_context_add_provider_for_display (display, GTK_STYLE_PROVIDER (provider),
                                                   GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
       g_object_set_data (G_OBJECT (display), "pirwa-collection-styles", GINT_TO_POINTER (1));
@@ -1920,8 +1943,9 @@ pirwa_window_init (PirwaWindow *self)
   adw_header_bar_set_show_end_title_buttons (ADW_HEADER_BAR (sidebar_header), FALSE);
   adw_header_bar_set_show_start_title_buttons (ADW_HEADER_BAR (header), FALSE);
   adw_header_bar_set_show_end_title_buttons (ADW_HEADER_BAR (header), FALSE);
+  self->sidebar_title = ADW_WINDOW_TITLE (adw_window_title_new ("Pirwa", NULL));
   adw_header_bar_set_title_widget (ADW_HEADER_BAR (sidebar_header),
-                                   gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0));
+                                   GTK_WIDGET (self->sidebar_title));
   g_autoptr (GtkSizeGroup) headers = gtk_size_group_new (GTK_SIZE_GROUP_VERTICAL);
   gtk_size_group_add_widget (headers, sidebar_header);
   gtk_size_group_add_widget (headers, header);
@@ -1932,7 +1956,7 @@ pirwa_window_init (PirwaWindow *self)
   gtk_label_set_xalign (self->header_state, 1);
   gtk_label_set_ellipsize (self->header_state, PANGO_ELLIPSIZE_END);
   gtk_widget_add_css_class (GTK_WIDGET (self->header_state), "dim-label");
-  GtkWidget *header_info = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 4);
+  GtkWidget *header_info = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 10);
   gtk_widget_set_valign (header_info, GTK_ALIGN_CENTER);
   g_object_bind_property (self->header_state, "label", self->header_state, "tooltip-text",
                           G_BINDING_SYNC_CREATE);
@@ -1942,9 +1966,8 @@ pirwa_window_init (PirwaWindow *self)
   gtk_widget_set_tooltip_text (new_button, _ ("New Virtual Machine"));
   gtk_accessible_update_property (GTK_ACCESSIBLE (new_button), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                   _ ("New Virtual Machine"), -1);
-  gtk_widget_add_css_class (new_button, "suggested-action");
   adw_header_bar_pack_start (ADW_HEADER_BAR (sidebar_header), new_button);
-  self->machine_controls = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+  self->machine_controls = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
   const char *control_labels[] = { _ ("Shut Down"),
                                    _ ("Restart"),
                                    _ ("Pause"),
@@ -1963,16 +1986,34 @@ pirwa_window_init (PirwaWindow *self)
                                   "window-new-symbolic" };
   for (guint i = 0; i < G_N_ELEMENTS (control_labels); i++)
     {
-      GtkWidget *button = i == 0 ? gtk_button_new_with_label (control_labels[i])
-                                 : gtk_button_new_from_icon_name (control_icons[i]);
+      if (i == 4)
+        {
+          GtkWidget *separator = gtk_separator_new (GTK_ORIENTATION_VERTICAL);
+          gtk_widget_set_margin_top (separator, 6);
+          gtk_widget_set_margin_bottom (separator, 6);
+          gtk_box_append (GTK_BOX (self->machine_controls), separator);
+        }
+      GtkWidget *button;
       if (i == 0)
         {
-          gtk_label_set_ellipsize (GTK_LABEL (gtk_button_get_child (GTK_BUTTON (button))),
-                                   PANGO_ELLIPSIZE_END);
-          gtk_widget_add_css_class (button, "opaque");
-          gtk_widget_add_css_class (button, "pirwa-shutdown");
-          gtk_widget_set_margin_end (button, 6);
+          button = adw_split_button_new ();
+          gtk_widget_add_css_class (button, "raised");
+          GtkWidget *content = adw_button_content_new ();
+          adw_button_content_set_icon_name (ADW_BUTTON_CONTENT (content), control_icons[0]);
+          adw_button_content_set_label (ADW_BUTTON_CONTENT (content), control_labels[0]);
+          adw_button_content_set_can_shrink (ADW_BUTTON_CONTENT (content), TRUE);
+          adw_split_button_set_child (ADW_SPLIT_BUTTON (button), content);
+          g_autoptr (GMenu) power_menu = g_menu_new ();
+          g_menu_append (power_menu, _ ("Force Stop"), "win.force-stop");
+          adw_split_button_set_menu_model (ADW_SPLIT_BUTTON (button), G_MENU_MODEL (power_menu));
+          adw_split_button_set_dropdown_tooltip (ADW_SPLIT_BUTTON (button),
+                                                 _ ("More Power Options"));
+          GtkPopover *popover = adw_split_button_get_popover (ADW_SPLIT_BUTTON (button));
+          if (popover)
+            gtk_widget_add_css_class (GTK_WIDGET (popover), "pirwa-power-menu");
         }
+      else
+        button = gtk_button_new_from_icon_name (control_icons[i]);
       gtk_actionable_set_action_name (GTK_ACTIONABLE (button), control_actions[i]);
       gtk_widget_set_tooltip_text (button, control_labels[i]);
       gtk_accessible_update_property (GTK_ACCESSIBLE (button), GTK_ACCESSIBLE_PROPERTY_LABEL,
@@ -2001,9 +2042,8 @@ pirwa_window_init (PirwaWindow *self)
   gtk_widget_set_valign (GTK_WIDGET (self->eject_indicator), GTK_ALIGN_CENTER);
   gtk_box_append (GTK_BOX (media), GTK_WIDGET (self->eject_indicator));
   gtk_button_set_child (GTK_BUTTON (self->eject_button), media);
-  gtk_widget_add_css_class (self->eject_button, "text-button");
+  gtk_widget_add_css_class (self->eject_button, "raised");
   gtk_widget_add_css_class (self->eject_button, "pirwa-eject");
-  gtk_widget_set_margin_end (self->eject_button, 6);
   gtk_actionable_set_action_name (GTK_ACTIONABLE (self->eject_button), "win.eject");
   gtk_box_insert_child_after (GTK_BOX (self->machine_controls), self->eject_button,
                               self->shutdown_button);
@@ -2092,13 +2132,15 @@ pirwa_window_init (PirwaWindow *self)
       ADW_STATUS_PAGE (empty),
       _ ("Create a Linux virtual machine or import a standalone qcow2 image."));
   adw_status_page_set_icon_name (ADW_STATUS_PAGE (empty), "computer-symbolic");
-  adw_status_page_set_child (ADW_STATUS_PAGE (empty),
-                             action_button (_ ("New Virtual Machine"), "win.new"));
+  adw_status_page_set_child (
+      ADW_STATUS_PAGE (empty),
+      pill_action_button ("list-add-symbolic", _ ("New Virtual Machine"), "win.new"));
   gtk_stack_add_named (self->stack, empty, "empty");
   self->error_page = ADW_STATUS_PAGE (adw_status_page_new ());
   adw_status_page_set_title (self->error_page, _ ("Connection Unavailable"));
   adw_status_page_set_icon_name (self->error_page, "network-error-symbolic");
-  adw_status_page_set_child (self->error_page, action_button (_ ("Reconnect"), "win.refresh"));
+  adw_status_page_set_child (self->error_page, pill_action_button ("view-refresh-symbolic",
+                                                                   _ ("Reconnect"), "win.refresh"));
   gtk_stack_add_named (self->stack, GTK_WIDGET (self->error_page), "error");
   GtkWidget *left = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
   self->search_bar = GTK_SEARCH_BAR (gtk_search_bar_new ());
@@ -2172,20 +2214,8 @@ pirwa_window_init (PirwaWindow *self)
   gtk_box_append (GTK_BOX (information), GTK_WIDGET (self->machine_progress));
   gtk_box_append (GTK_BOX (information), GTK_WIDGET (self->state));
   gtk_box_append (GTK_BOX (information), GTK_WIDGET (self->resources));
-  self->start_button = gtk_button_new ();
-  gtk_actionable_set_action_name (GTK_ACTIONABLE (self->start_button), "win.start");
-  GtkWidget *start_content = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
-  gtk_box_append (GTK_BOX (start_content),
-                  gtk_image_new_from_icon_name ("system-shutdown-symbolic"));
-  gtk_box_append (GTK_BOX (start_content), gtk_label_new (_ ("Start")));
-  gtk_button_set_child (GTK_BUTTON (self->start_button), start_content);
-  gtk_accessible_update_property (GTK_ACCESSIBLE (self->start_button),
-                                  GTK_ACCESSIBLE_PROPERTY_LABEL, _ ("Start"), -1);
-  gtk_widget_add_css_class (self->start_button, "text-button");
-  gtk_widget_add_css_class (self->start_button, "suggested-action");
-  gtk_widget_add_css_class (self->start_button, "pill");
-  gtk_widget_set_halign (self->start_button, GTK_ALIGN_CENTER);
-  gtk_widget_set_margin_top (self->start_button, 6);
+  self->start_button = pill_action_button ("system-shutdown-symbolic", _ ("Start"), "win.start");
+  gtk_widget_set_margin_top (self->start_button, 12);
   gtk_box_append (GTK_BOX (information), self->start_button);
   adw_status_page_set_child (self->viewer_status, information);
   gtk_stack_add_named (self->viewer_stack, GTK_WIDGET (self->viewer_status), "status");
@@ -2200,6 +2230,8 @@ pirwa_window_init (PirwaWindow *self)
   gtk_widget_set_opacity (GTK_WIDGET (self->preview), 0.45);
   gtk_overlay_set_child (GTK_OVERLAY (detached), GTK_WIDGET (self->preview));
   GtkWidget *detached_content = gtk_box_new (GTK_ORIENTATION_VERTICAL, 18);
+  gtk_widget_add_css_class (detached_content, "card");
+  gtk_widget_add_css_class (detached_content, "pirwa-detached-card");
   gtk_widget_set_halign (detached_content, GTK_ALIGN_CENTER);
   gtk_widget_set_valign (detached_content, GTK_ALIGN_CENTER);
   gtk_widget_set_margin_start (detached_content, 18);
@@ -2210,10 +2242,8 @@ pirwa_window_init (PirwaWindow *self)
   gtk_label_set_justify (GTK_LABEL (detached_label), GTK_JUSTIFY_CENTER);
   gtk_widget_set_halign (detached_label, GTK_ALIGN_CENTER);
   gtk_box_append (GTK_BOX (detached_content), detached_label);
-  GtkWidget *bring_back = action_button (_ ("Bring Viewer Back"), "win.return-viewer");
-  gtk_widget_add_css_class (bring_back, "suggested-action");
-  gtk_widget_add_css_class (bring_back, "pill");
-  gtk_widget_set_halign (bring_back, GTK_ALIGN_CENTER);
+  GtkWidget *bring_back
+      = pill_action_button ("view-restore-symbolic", _ ("Bring Viewer Back"), "win.return-viewer");
   gtk_widget_set_margin_start (bring_back, 12);
   gtk_widget_set_margin_end (bring_back, 12);
   gtk_box_append (GTK_BOX (detached_content), bring_back);
@@ -2230,6 +2260,7 @@ pirwa_window_init (PirwaWindow *self)
   gtk_label_set_wrap_mode (self->stage, PANGO_WRAP_WORD_CHAR);
   self->progress = GTK_PROGRESS_BAR (gtk_progress_bar_new ());
   gtk_widget_set_hexpand (GTK_WIDGET (self->progress), TRUE);
+  gtk_widget_set_valign (GTK_WIDGET (self->progress), GTK_ALIGN_CENTER);
   GtkWidget *cancel = gtk_button_new_with_label (_ ("Cancel"));
   g_signal_connect (cancel, "clicked", G_CALLBACK (cancel_operation), self);
   gtk_box_append (GTK_BOX (self->operation_bar), GTK_WIDGET (self->stage));
@@ -2283,6 +2314,7 @@ pirwa_window_init (PirwaWindow *self)
   for (guint i = 0; i < G_N_ELEMENTS (readings); i++)
     {
       gtk_widget_add_css_class (readings[i], "monospace");
+      gtk_widget_add_css_class (readings[i], "numeric");
       gtk_widget_set_layout_manager (
           readings[i], gtk_custom_layout_new (NULL, measure_header_reading,
                                               GTK_WIDGET_GET_CLASS (readings[i])->size_allocate));
