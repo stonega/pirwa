@@ -6,10 +6,10 @@ libadwaita, libvirt/libvirt-glib, SPICE GLib, libxml2, libosinfo, and Meson.
 
 ![Pirwa showing a running Ubuntu virtual machine in its embedded console](data/screenshots/ubuntu-console.png)
 
-**Status: v0.1.3.** A full Fedora installation,
+**Status: v0.1.4.** A full Fedora installation,
 ISO eject, and installed-disk boot passed in virtual GNOME. Broader
 console/audio/accessibility validation and the complete performance contract
-remain ongoing. See the [release notes](docs/release/v0.1.3.md) and
+remain ongoing. See the [release notes](docs/release/v0.1.4.md) and
 [installation evidence](docs/research/linux-install/README.md).
 The [console/performance follow-up](docs/research/console-performance/README.md)
 records resize, input, digital audio, reconnect, startup/idle measurements, and
@@ -33,8 +33,9 @@ covers the GTK 4 replacement and its current limits.
   for prerequisites and the remaining installation validation.
 - Capability-checked KVM/host CPU, virtio storage/networking, QXL video,
   UEFI or legacy BIOS, userspace networking, SPICE graphics/audio, and OS identification.
-- Native GTK 4/libadwaita SPICE console with input release, fullscreen, resize,
-  audio playback, and lifecycle reconnect. VNC and SPICE GL use an external virt-viewer fallback.
+- Native GTK 4/libadwaita SPICE console with clipboard sharing, drag-and-drop
+  file copy, key lock sync, input release, fullscreen, resize, audio playback,
+  and lifecycle reconnect. VNC and SPICE GL use an external virt-viewer fallback.
 - Rename, CPU/RAM edits, and ISO eject while powered off.
 - Confirmed removal; optional disk deletion requires an ownership record,
   matching domain/volume metadata, and checks for references from other VMs.
@@ -44,7 +45,7 @@ covers the GTK 4 replacement and its current limits.
 ## Install
 
 Download the amd64 DEB, Fedora 45 x86_64 RPM, or Flatpak bundle from
-[GitHub Releases](https://github.com/stonega/pirwa/releases/tag/v0.1.3).
+[GitHub Releases](https://github.com/stonega/pirwa/releases/tag/v0.1.4).
 The DEB uses standard shared-library dependency checks. The Flatpak requires
 host QEMU/KVM and active libvirt sockets; see the
 [package compatibility guide](docs/release/publishing.md#package-compatibility).

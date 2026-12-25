@@ -24,6 +24,14 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.4" type="stable" date="2026-12-25">
+      <description>
+        <p>Add bidirectional SPICE clipboard sharing, host CapsLock/NumLock/ScrollLock
+        synchronization, and drag-and-drop file transfer into running virtual machines.
+        Modernize buttons, headers, and dialogs with native GNOME and libadwaita
+        components.</p>
+      </description>
+    </release>
     <release version="0.1.3" type="stable" date="2026-11-17">
       <description>
         <p>Report network traffic for Session machines using the host proxy.

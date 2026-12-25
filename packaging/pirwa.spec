@@ -1,5 +1,5 @@
 Name:           pirwa
-Version:        0.1.3
+Version:        0.1.4
 Release:        1%{?dist}
 %{!?pirwa_source_version:%global pirwa_source_version %{version}}
 Summary:        Native GNOME virtual machine manager
@@ -68,6 +68,12 @@ appstreamcli validate-tree --strict --no-net %{buildroot}%{_prefix}
 %{_datadir}/glib-2.0/schemas/io.github.stonega.Pirwa.gschema.xml
 
 %changelog
+* Fri Dec 25 2026 Pirwa Contributors - 0.1.4-1
+- Add bidirectional SPICE text and image clipboard sharing.
+- Synchronize CapsLock, NumLock, and ScrollLock states with running guests.
+- Support drag-and-drop local file copy into running SPICE virtual machines.
+- Use native GNOME buttons, split buttons, headers, and libadwaita dialog components.
+
 * Tue Nov 17 2026 Pirwa Contributors - 0.1.3-1
 - Report Session proxy traffic when libvirt omits network counters.
 - Simplify the header to monospace live CPU, RAM and network readings.
