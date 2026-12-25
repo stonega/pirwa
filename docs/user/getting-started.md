@@ -193,8 +193,12 @@ stopped VM starts again. If the display is temporarily unavailable or its first
 frame does not arrive, the viewer retries automatically while the VM is running.
 There is no Reconnect button to press.
 VNC and SPICE GL machines use virt-viewer, which must be installed separately.
-Only the first guest display is supported. Accelerated GL scanout, clipboard,
-microphone and locked relative pointer input are follow-up work.
+Only the first guest display is supported. Bidirectional text and image clipboard
+sharing and drag-and-drop file copy into the guest work automatically when the
+guest runs a SPICE agent (`spice-vdagent` on Linux or SPICE guest tools on
+Windows). CapsLock, NumLock, and ScrollLock states synchronize with the host
+when focusing or capturing input. Accelerated GL scanout, microphone and locked
+relative pointer input are follow-up work.
 
 ## Preferences and app information
 

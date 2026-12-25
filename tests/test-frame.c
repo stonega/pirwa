@@ -209,6 +209,12 @@ test_input_coordinates (void)
   g_assert_cmpuint (pirwa_frame_scancode (KEY_LEFTMETA + 8), ==, 0x15b);
   g_assert_cmpuint (pirwa_frame_scancode (1), ==, 0);
   g_assert_cmpuint (pirwa_frame_scancode (10000), ==, 0);
+  g_assert_cmpuint (pirwa_frame_key_locks (FALSE, FALSE, FALSE), ==, 0);
+  g_assert_cmpuint (pirwa_frame_key_locks (TRUE, FALSE, FALSE), ==, SPICE_INPUTS_CAPS_LOCK);
+  g_assert_cmpuint (pirwa_frame_key_locks (FALSE, TRUE, FALSE), ==, SPICE_INPUTS_NUM_LOCK);
+  g_assert_cmpuint (pirwa_frame_key_locks (FALSE, FALSE, TRUE), ==, SPICE_INPUTS_SCROLL_LOCK);
+  g_assert_cmpuint (pirwa_frame_key_locks (TRUE, TRUE, TRUE), ==,
+                    SPICE_INPUTS_CAPS_LOCK | SPICE_INPUTS_NUM_LOCK | SPICE_INPUTS_SCROLL_LOCK);
 }
 
 int

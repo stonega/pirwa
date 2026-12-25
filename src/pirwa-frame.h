@@ -14,3 +14,4 @@ GdkTexture *pirwa_frame_texture (const SpiceDisplayPrimary *primary, GdkTexture 
 gboolean pirwa_frame_position (int width, int height, int guest_width, int guest_height, double x,
                                double y, int *guest_x, int *guest_y);
 guint pirwa_frame_scancode (guint hardware_keycode);
+guint pirwa_frame_key_locks (gboolean caps_lock, gboolean num_lock, gboolean scroll_lock);

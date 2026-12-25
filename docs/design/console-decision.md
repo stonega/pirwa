@@ -61,7 +61,12 @@ transport and guest resolution; recovery adds no polling.
 Click the guest to send keyboard, buttons, pointer and vertical wheel input.
 Ctrl+Alt or Release Input releases pressed keys/buttons and restores host shortcuts.
 Focus loss and disconnection also release input. Standard GNOME Linux evdev/XKB
-keycodes are translated to XT set 1. The console has no bottom status bar.
+keycodes are translated to XT set 1, and host CapsLock, NumLock, and ScrollLock
+states synchronize with the guest on channel open, window activation, and input
+capture. Dropping local files onto the display copies them into the guest over
+SPICE (`spice_main_channel_file_copy_async`) with a cancellable OSD progress bar
+and completion toast when the SPICE guest agent is connected. The console has no
+bottom status bar.
 Fullscreen is a header button; the header hides in fullscreen and overlays the
 display when the pointer reaches the top edge or Ctrl+Alt releases input. It
 hides again when the pointer leaves the header. Overlaying the controls preserves
@@ -95,7 +100,12 @@ luminance mask so corner coverage is applied once. The
 [rounding and memory investigation](../research/renderer-memory/README.md)
 records the guarded optimization and pixel comparisons.
 The first display and cursor channel (ID 0) are supported. Playback uses SPICE's
-audio helper. Microphone, USB, smartcard and file channels are not connected.
+audio helper. Bidirectional text and image clipboard sharing bridges GTK 4's
+`GdkClipboard` (clipboard and primary selection) with `SpiceMainChannel` through
+the guest SPICE agent (`spice-vdagent` on Linux or SPICE guest tools on Windows),
+including host focus synchronization for Wayland and CRLF/LF conversion for
+Windows guests, bounded to 16 MiB per transfer. Microphone, USB, smartcard and
+file channels are not connected.
 
 Selecting a running guest starts its connection automatically. Before the first
 frame, Pirwa enables monitor 0 and supplies its initial mode once the host monitor
@@ -135,7 +145,7 @@ The original external-viewer decision remains in Git history; the user's request
 for a native console supersedes that fallback for SPICE.
 
 Multiple monitors, accelerated GL/DMABUF scanout, pointer locking for games,
-clipboard, microphone and physical input/audio acceptance remain follow-up work.
+microphone and physical input/audio acceptance remain follow-up work.
 SPICE GL configurations use the external viewer until native accelerated scanout
 is implemented; no automatic device changes occur.
 

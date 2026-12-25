@@ -3,11 +3,13 @@
 #include "config.h"
 #include "pirwa-avatar.h"
 #include "pirwa-backend.h"
+#include "pirwa-clipboard.h"
 #include "pirwa-display.h"
 #include "pirwa-frame.h"
 #include "pirwa-preferences.h"
 #include <glib/gi18n.h>
 #include <math.h>
+#include <spice/vd_agent.h>
 #include <unistd.h>
 
 struct _PirwaConsole
@@ -17,6 +19,7 @@ struct _PirwaConsole
   GCancellable *pending;
   SpiceSession *session;
   SpiceMainChannel *main;
+  PirwaClipboard *clipboard;
   SpiceInputsChannel *inputs;
   SpiceChannel *display_channel;
   SpiceDisplayPrimary primary;
@@ -33,6 +36,11 @@ struct _PirwaConsole
   GtkWidget *release;
   GtkWidget *fullscreen;
   AdwToolbarView *toolbar;
+  AdwToastOverlay *toasts;
+  GtkWidget *transfer_bar;
+  GtkLabel *transfer_label;
+  GtkProgressBar *transfer_progress;
+  GCancellable *transfer_cancel;
   GtkWidget *header;
   GtkStack *stack;
   GtkWidget *avatar;
@@ -532,13 +540,36 @@ schedule_display_activation (PirwaConsole *self)
 }
 
 static void
+sync_key_locks (PirwaConsole *self)
+{
+  if (self->closed || !self->inputs || !self->input_ready || !self->host
+      || !gtk_window_is_active (self->host))
+    return;
+  GdkDisplay *display = gtk_widget_get_display (GTK_WIDGET (self));
+  GdkSeat *seat = display ? gdk_display_get_default_seat (display) : NULL;
+  GdkDevice *keyboard = seat ? gdk_seat_get_keyboard (seat) : NULL;
+  if (!keyboard)
+    return;
+  guint locks = pirwa_frame_key_locks (gdk_device_get_caps_lock_state (keyboard),
+                                       gdk_device_get_num_lock_state (keyboard),
+                                       gdk_device_get_scroll_lock_state (keyboard));
+  gint guest_locks = 0;
+  g_object_get (self->inputs, "key-modifiers", &guest_locks, NULL);
+  if ((guint)guest_locks != locks)
+    spice_inputs_channel_set_key_locks (self->inputs, locks);
+}
+
+static void
 channel_event (SpiceChannel *channel, SpiceChannelEvent event, PirwaConsole *self)
 {
   if (channel == SPICE_CHANNEL (self->inputs))
     {
       self->input_ready = event == SPICE_CHANNEL_OPENED;
       if (self->input_ready)
-        schedule_display_activation (self);
+        {
+          sync_key_locks (self);
+          schedule_display_activation (self);
+        }
     }
   if (event == SPICE_CHANNEL_OPENED || event == SPICE_CHANNEL_SWITCHING)
     {
@@ -614,6 +645,8 @@ agent_update (SpiceChannel *channel, PirwaConsole *self)
 {
   (void)channel;
   schedule_display_configuration (self);
+  if (self->clipboard)
+    pirwa_clipboard_agent_updated (self->clipboard);
 }
 
 static void
@@ -639,6 +672,8 @@ channel_new (SpiceSession *session, SpiceChannel *channel, PirwaConsole *self)
     {
       self->main = SPICE_MAIN_CHANNEL (channel);
       g_signal_connect_object (channel, "main-agent-update", G_CALLBACK (agent_update), self, 0);
+      if (self->clipboard)
+        pirwa_clipboard_set_channel (self->clipboard, self->main);
       schedule_display_configuration (self);
       return; /* spice_session_open_fd connects the main channel. */
     }
@@ -680,7 +715,11 @@ channel_destroy (SpiceSession *session, SpiceChannel *channel, PirwaConsole *sel
       self->input_ready = FALSE;
     }
   if (channel == SPICE_CHANNEL (self->main))
-    self->main = NULL;
+    {
+      if (self->clipboard)
+        pirwa_clipboard_set_channel (self->clipboard, NULL);
+      self->main = NULL;
+    }
 }
 
 static void
@@ -696,7 +735,14 @@ disconnect_session (PirwaConsole *self)
   if (self->pending)
     g_cancellable_cancel (self->pending);
   g_clear_object (&self->pending);
+  if (self->transfer_cancel)
+    g_cancellable_cancel (self->transfer_cancel);
+  g_clear_object (&self->transfer_cancel);
+  if (self->transfer_bar)
+    gtk_widget_set_visible (self->transfer_bar, FALSE);
   clear_primary (self);
+  if (self->clipboard)
+    pirwa_clipboard_set_channel (self->clipboard, NULL);
   self->display_channel = NULL;
   self->main = NULL;
   self->inputs = NULL;
@@ -862,6 +908,9 @@ pointer_pressed (GtkGestureClick *gesture, int count, double x, double y, PirwaC
     return;
   self->captured = TRUE;
   gtk_widget_grab_focus (self->display);
+  sync_key_locks (self);
+  if (self->clipboard)
+    pirwa_clipboard_sync_host (self->clipboard, FALSE);
   GdkToplevel *surface = toplevel (self);
   if (surface)
     gdk_toplevel_inhibit_system_shortcuts (
@@ -932,13 +981,159 @@ refresh_display (PirwaConsole *self)
 }
 
 static void
+console_toast (PirwaConsole *self, const char *message)
+{
+  if (!self->closed && self->toasts && message && *message)
+    adw_toast_overlay_add_toast (self->toasts, adw_toast_new (message));
+}
+
+static gboolean
+can_accept_file_drop (PirwaConsole *self)
+{
+  if (self->closed || !self->main || self->transfer_cancel)
+    return FALSE;
+  gboolean connected = FALSE;
+  g_object_get (self->main, "agent-connected", &connected, NULL);
+  return connected
+         && !spice_main_channel_agent_test_capability (self->main, VD_AGENT_CAP_FILE_XFER_DISABLED);
+}
+
+typedef struct
+{
+  GWeakRef console;
+  GCancellable *cancellable;
+  guint generation;
+  guint file_count;
+} TransferContext;
+
+static void
+transfer_context_free (TransferContext *context)
+{
+  g_weak_ref_clear (&context->console);
+  g_clear_object (&context->cancellable);
+  g_free (context);
+}
+
+static void
+file_copy_progress (goffset current_num_bytes, goffset total_num_bytes, gpointer data)
+{
+  TransferContext *context = data;
+  g_autoptr (PirwaConsole) self = g_weak_ref_get (&context->console);
+  if (!self || self->closed || self->generation != context->generation
+      || self->transfer_cancel != context->cancellable)
+    return;
+  double fraction = total_num_bytes > 0
+                        ? CLAMP ((double)current_num_bytes / (double)total_num_bytes, 0.0, 1.0)
+                        : 0.0;
+  gtk_progress_bar_set_fraction (self->transfer_progress, fraction);
+}
+
+static void
+file_copy_done (GObject *source, GAsyncResult *result, gpointer data)
+{
+  TransferContext *context = data;
+  g_autoptr (GError) error = NULL;
+  gboolean ok = spice_main_channel_file_copy_finish (SPICE_MAIN_CHANNEL (source), result, &error);
+  g_autoptr (PirwaConsole) self = g_weak_ref_get (&context->console);
+  if (self && !self->closed && self->generation == context->generation)
+    {
+      if (self->transfer_cancel == context->cancellable)
+        {
+          g_clear_object (&self->transfer_cancel);
+          gtk_widget_set_visible (self->transfer_bar, FALSE);
+        }
+      if (ok)
+        {
+          g_autofree char *message = g_strdup_printf (
+              ngettext ("Copied %u file to virtual machine", "Copied %u files to virtual machine",
+                        context->file_count),
+              context->file_count);
+          console_toast (self, message);
+        }
+      else if (error && !g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+        console_toast (self, error->message);
+    }
+  transfer_context_free (context);
+}
+
+static void
+cancel_transfer_clicked (GtkButton *button, PirwaConsole *self)
+{
+  (void)button;
+  if (self->transfer_cancel)
+    g_cancellable_cancel (self->transfer_cancel);
+}
+
+static GdkDragAction
+file_drop_enter (GtkDropTarget *target, double x, double y, PirwaConsole *self)
+{
+  (void)target;
+  (void)x;
+  (void)y;
+  return can_accept_file_drop (self) ? GDK_ACTION_COPY : 0;
+}
+
+static gboolean
+file_dropped (GtkDropTarget *target, const GValue *value, double x, double y, PirwaConsole *self)
+{
+  (void)target;
+  (void)x;
+  (void)y;
+  if (!can_accept_file_drop (self))
+    {
+      console_toast (self, self->transfer_cancel
+                               ? _ ("Wait for the current file copy to finish.")
+                               : _ ("File transfer requires a running SPICE guest agent."));
+      return FALSE;
+    }
+  GSList *files = gdk_file_list_get_files (g_value_get_boxed (value));
+  g_autoptr (GPtrArray) sources = g_ptr_array_new_with_free_func (g_object_unref);
+  for (GSList *item = files; item; item = item->next)
+    if (G_IS_FILE (item->data) && g_file_is_native (G_FILE (item->data)))
+      g_ptr_array_add (sources, g_object_ref (item->data));
+  guint count = sources->len;
+  if (count == 0)
+    {
+      console_toast (self, _ ("Drop local files to copy them into the virtual machine."));
+      return FALSE;
+    }
+  g_autofree char *label = NULL;
+  if (count == 1)
+    {
+      g_autofree char *basename = g_file_get_basename (G_FILE (g_ptr_array_index (sources, 0)));
+      label = g_strdup_printf (_ ("Copying %s…"), basename ? basename : _ ("file"));
+    }
+  else
+    label = g_strdup_printf (ngettext ("Copying %u file…", "Copying %u files…", count), count);
+  g_ptr_array_add (sources, NULL);
+  self->transfer_cancel = g_cancellable_new ();
+  gtk_label_set_text (self->transfer_label, label);
+  gtk_progress_bar_set_fraction (self->transfer_progress, 0.0);
+  gtk_widget_set_visible (self->transfer_bar, TRUE);
+  TransferContext *context = g_new0 (TransferContext, 1);
+  g_weak_ref_init (&context->console, self);
+  context->cancellable = g_object_ref (self->transfer_cancel);
+  context->generation = self->generation;
+  context->file_count = count;
+  spice_main_channel_file_copy_async (self->main, (GFile **)sources->pdata, G_FILE_COPY_NONE,
+                                      self->transfer_cancel, file_copy_progress, context,
+                                      file_copy_done, context);
+  return TRUE;
+}
+
+static void
 active_changed (GtkWindow *window, GParamSpec *spec, PirwaConsole *self)
 {
   (void)spec;
   if (!gtk_window_is_active (window))
     release_input (self);
   else
-    refresh_display (self);
+    {
+      refresh_display (self);
+      sync_key_locks (self);
+      if (self->clipboard)
+        pirwa_clipboard_sync_host (self->clipboard, TRUE);
+    }
 }
 
 static void
@@ -1001,12 +1196,15 @@ pirwa_console_root (GtkWidget *widget)
   if (GTK_IS_WINDOW (root))
     {
       self->host = GTK_WINDOW (root);
+      if (self->clipboard)
+        pirwa_clipboard_set_host (self->clipboard, self->host);
       g_signal_connect_object (root, "notify::is-active", G_CALLBACK (active_changed), self, 0);
       g_signal_connect_object (root, "notify::suspended", G_CALLBACK (suspended_changed), self, 0);
       g_signal_connect_object (root, "notify::fullscreened", G_CALLBACK (fullscreen_changed), self,
                                0);
       g_signal_connect_object (root, "notify::maximized", G_CALLBACK (fullscreen_changed), self, 0);
       fullscreen_changed (self->host, NULL, self);
+      sync_key_locks (self);
     }
 }
 
@@ -1015,6 +1213,8 @@ pirwa_console_unroot (GtkWidget *widget)
 {
   PirwaConsole *self = PIRWA_CONSOLE_VIEW (widget);
   release_input (self);
+  if (self->clipboard)
+    pirwa_clipboard_set_host (self->clipboard, NULL);
   if (self->host)
     g_signal_handlers_disconnect_by_data (self->host, self);
   self->host = NULL;
@@ -1073,6 +1273,7 @@ pirwa_console_dispose (GObject *object)
 {
   PirwaConsole *self = PIRWA_CONSOLE_VIEW (object);
   stop_console (self);
+  g_clear_object (&self->clipboard);
   g_clear_object (&self->backend);
   g_clear_object (&self->preferences);
   g_clear_object (&self->preview);
@@ -1102,7 +1303,18 @@ pirwa_console_class_init (PirwaConsoleClass *klass)
 static void
 pirwa_console_init (PirwaConsole *self)
 {
+  GdkDisplay *display = gtk_widget_get_display (GTK_WIDGET (self));
+  if (display && !g_object_get_data (G_OBJECT (display), "pirwa-console-styles"))
+    {
+      g_autoptr (GtkCssProvider) provider = gtk_css_provider_new ();
+      gtk_css_provider_load_from_string (
+          provider, ".pirwa-transfer-bar { padding: 8px 14px; border-radius: 9999px; }");
+      gtk_style_context_add_provider_for_display (display, GTK_STYLE_PROVIDER (provider),
+                                                  GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+      g_object_set_data (G_OBJECT (display), "pirwa-console-styles", GINT_TO_POINTER (1));
+    }
   self->preferences = pirwa_preferences_new ();
+  self->clipboard = pirwa_clipboard_new ();
   self->auto_resize = g_settings_get_boolean (self->preferences, "auto-resize-display");
   g_signal_connect_object (self->preferences, "changed::auto-resize-display",
                            G_CALLBACK (auto_resize_changed), self, 0);
@@ -1161,7 +1373,37 @@ pirwa_console_init (PirwaConsole *self)
   gtk_box_append (GTK_BOX (information), GTK_WIDGET (self->spinner));
   adw_status_page_set_child (ADW_STATUS_PAGE (status), information);
   gtk_stack_add_named (self->stack, status, "status");
-  adw_toolbar_view_set_content (self->toolbar, GTK_WIDGET (self->stack));
+  GtkWidget *overlay = gtk_overlay_new ();
+  gtk_overlay_set_child (GTK_OVERLAY (overlay), GTK_WIDGET (self->stack));
+  self->transfer_bar = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 10);
+  gtk_widget_add_css_class (self->transfer_bar, "osd");
+  gtk_widget_add_css_class (self->transfer_bar, "pirwa-transfer-bar");
+  gtk_widget_set_halign (self->transfer_bar, GTK_ALIGN_CENTER);
+  gtk_widget_set_valign (self->transfer_bar, GTK_ALIGN_END);
+  gtk_widget_set_margin_bottom (self->transfer_bar, 18);
+  gtk_widget_set_margin_start (self->transfer_bar, 18);
+  gtk_widget_set_margin_end (self->transfer_bar, 18);
+  gtk_widget_set_visible (self->transfer_bar, FALSE);
+  self->transfer_label = GTK_LABEL (gtk_label_new (NULL));
+  gtk_label_set_ellipsize (self->transfer_label, PANGO_ELLIPSIZE_MIDDLE);
+  gtk_label_set_max_width_chars (self->transfer_label, 28);
+  gtk_box_append (GTK_BOX (self->transfer_bar), GTK_WIDGET (self->transfer_label));
+  self->transfer_progress = GTK_PROGRESS_BAR (gtk_progress_bar_new ());
+  gtk_widget_set_size_request (GTK_WIDGET (self->transfer_progress), 120, -1);
+  gtk_widget_set_valign (GTK_WIDGET (self->transfer_progress), GTK_ALIGN_CENTER);
+  gtk_box_append (GTK_BOX (self->transfer_bar), GTK_WIDGET (self->transfer_progress));
+  GtkWidget *cancel_transfer = gtk_button_new_from_icon_name ("process-stop-symbolic");
+  gtk_widget_add_css_class (cancel_transfer, "flat");
+  gtk_widget_add_css_class (cancel_transfer, "circular");
+  gtk_widget_set_tooltip_text (cancel_transfer, _ ("Cancel File Transfer"));
+  gtk_accessible_update_property (GTK_ACCESSIBLE (cancel_transfer), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                  _ ("Cancel File Transfer"), -1);
+  g_signal_connect (cancel_transfer, "clicked", G_CALLBACK (cancel_transfer_clicked), self);
+  gtk_box_append (GTK_BOX (self->transfer_bar), cancel_transfer);
+  gtk_overlay_add_overlay (GTK_OVERLAY (overlay), self->transfer_bar);
+  self->toasts = ADW_TOAST_OVERLAY (adw_toast_overlay_new ());
+  adw_toast_overlay_set_child (self->toasts, overlay);
+  adw_toolbar_view_set_content (self->toolbar, GTK_WIDGET (self->toasts));
   gtk_widget_set_vexpand (GTK_WIDGET (self->toolbar), TRUE);
   gtk_box_append (GTK_BOX (self), GTK_WIDGET (self->toolbar));
   adw_toolbar_view_set_extend_content_to_top_edge (self->toolbar, TRUE);
@@ -1193,6 +1435,10 @@ pirwa_console_init (PirwaConsole *self)
   GtkEventController *focus = gtk_event_controller_focus_new ();
   g_signal_connect (focus, "leave", G_CALLBACK (focus_left), self);
   gtk_widget_add_controller (self->display, focus);
+  GtkDropTarget *drop = gtk_drop_target_new (GDK_TYPE_FILE_LIST, GDK_ACTION_COPY);
+  g_signal_connect (drop, "enter", G_CALLBACK (file_drop_enter), self);
+  g_signal_connect (drop, "drop", G_CALLBACK (file_dropped), self);
+  gtk_widget_add_controller (self->display, GTK_EVENT_CONTROLLER (drop));
 }
 
 PirwaConsole *

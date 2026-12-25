@@ -169,3 +169,16 @@ pirwa_frame_scancode (guint keycode)
       return 0;
     }
 }
+
+guint
+pirwa_frame_key_locks (gboolean caps_lock, gboolean num_lock, gboolean scroll_lock)
+{
+  guint locks = 0;
+  if (caps_lock)
+    locks |= SPICE_INPUTS_CAPS_LOCK;
+  if (num_lock)
+    locks |= SPICE_INPUTS_NUM_LOCK;
+  if (scroll_lock)
+    locks |= SPICE_INPUTS_SCROLL_LOCK;
+  return locks;
+}

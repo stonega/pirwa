@@ -19,7 +19,7 @@ icon_library = static_library('pirwa-icons', icon_resources,
   dependencies: gio_dep, c_args: ['-Wno-overlength-strings'],
 )
 
-ui = static_library('pirwa-ui', ['pirwa-window.c', 'pirwa-avatar.c', 'pirwa-create-dialog.c', 'pirwa-boxes-dialog.c', 'pirwa-console.c', 'pirwa-display.c', 'pirwa-frame.c'], icon_resources[1],
+ui = static_library('pirwa-ui', ['pirwa-window.c', 'pirwa-avatar.c', 'pirwa-create-dialog.c', 'pirwa-boxes-dialog.c', 'pirwa-console.c', 'pirwa-clipboard.c', 'pirwa-display.c', 'pirwa-frame.c'], icon_resources[1],
   dependencies: [core_dep, gtk_dep, adwaita_dep, spice_dep],
   include_directories: project_includes,
 )

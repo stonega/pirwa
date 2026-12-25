@@ -85,6 +85,10 @@ frame_test = executable('test-frame', 'test-frame.c', '../src/pirwa-frame.c',
   dependencies: [gtk_dep, spice_dep], include_directories: project_includes)
 test('console-frame', frame_test)
 
+clipboard_test = executable('test-clipboard', 'test-clipboard.c', '../src/pirwa-clipboard.c',
+  dependencies: [gtk_dep, spice_dep], include_directories: project_includes)
+test('clipboard', clipboard_test)
+
 # Headless creation/copy timing, separate from GUI and guest measurements.
 executable('benchmark-frame', 'benchmark-frame.c', '../src/pirwa-frame.c',
   dependencies: [gtk_dep, spice_dep], include_directories: project_includes)
